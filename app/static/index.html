@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lost &amp; Found Detective — AI Agentic Recovery</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <div class="container header-inner">
+      <div class="brand">
+        <span class="brand-badge" aria-hidden="true">AI</span>
+        <div>
+          <h1 class="brand-title">Lost &amp; Found Detective</h1>
+          <p class="brand-subtitle">Autonomous Multi-Agent Item Matching &amp; Ownership Verification</p>
+        </div>
+      </div>
+
+      <div class="status-pills" aria-label="System runtime status">
+        <span class="pill" id="pill-storage">Storage: loading…</span>
+        <span class="pill" id="pill-gemini">Gemini: loading…</span>
+      </div>
+    </div>
+
+    <nav class="primary-nav" aria-label="Primary navigation">
+      <div class="container nav-tabs" role="tablist" aria-label="Workspace sections">
+        <button type="button" class="nav-tab" role="tab" id="tab-report" aria-controls="panel-report" aria-selected="true">
+          Report Item
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tab-reports" aria-controls="panel-reports" aria-selected="false">
+          Reports &amp; Status <span class="count-badge" id="count-reports">0</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tab-matches" aria-controls="panel-matches" aria-selected="false">
+          Matches &amp; Verify <span class="count-badge" id="count-matches">0</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tab-notifications" aria-controls="panel-notifications" aria-selected="false">
+          Notifications <span class="count-badge" id="count-notifications">0</span>
+        </button>
+        <button type="button" class="nav-tab" role="tab" id="tab-traces" aria-controls="panel-traces" aria-selected="false">
+          Agent Trace <span class="count-badge" id="count-traces">0</span>
+        </button>
+      </div>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div id="live-status" class="live-banner" role="status" aria-live="polite" hidden></div>
+    <div id="live-error" class="error-banner" role="alert" aria-live="assertive" hidden></div>
+  </div>
+
+  <main id="main-content" class="container main-content" tabindex="-1">
+    <!-- Panel 1: Report Lost or Found Item -->
+    <section id="panel-report" class="tab-panel" role="tabpanel" aria-labelledby="tab-report">
+      <div class="panel-header">
+        <h2>Report a Lost or Found Item</h2>
+        <p>Submit item details and an optional photo. Our Intake, Matcher, Verifier, and Notifier agents run autonomously.</p>
+      </div>
+
+      <form id="report-form" class="card form-grid" novalidate>
+        <fieldset class="full-width radio-fieldset">
+          <legend>Report Type <span aria-hidden="true">*</span></legend>
+          <div class="radio-group">
+            <label class="radio-card">
+              <input type="radio" name="report_type" value="lost" checked>
+              <span>I Lost an Item</span>
+            </label>
+            <label class="radio-card">
+              <input type="radio" name="report_type" value="found">
+              <span>I Found an Item</span>
+            </label>
+          </div>
+        </fieldset>
+
+        <div class="field">
+          <label for="input-title">Item Title <span aria-hidden="true">*</span></label>
+          <input id="input-title" name="title" type="text" required minlength="3" maxlength="120"
+                 placeholder="e.g. Brown Leather Bellroy Wallet">
+        </div>
+
+        <div class="field">
+          <label for="input-occurred">Date &amp; Time Lost/Found <span aria-hidden="true">*</span></label>
+          <input id="input-occurred" name="occurred_at" type="datetime-local" required>
+        </div>
+
+        <div class="field full-width">
+          <label for="input-description">Description &amp; Private Verification Details <span aria-hidden="true">*</span></label>
+          <textarea id="input-description" name="description" rows="4" required minlength="10" maxlength="2000"
+                    aria-describedby="desc-help"
+                    placeholder="Describe colour, brand, scratches, stickers, or items inside (used privately for ownership verification)."></textarea>
+          <p id="desc-help" class="field-hint">Tip: Include unique inside details or engravings—our Verifier Agent keeps found-item private clues hidden from claimants.</p>
+        </div>
+
+        <div class="field full-width">
+          <label for="input-location-label">Location Name <span aria-hidden="true">*</span></label>
+          <input id="input-location-label" name="location_label" type="text" required minlength="2" maxlength="200"
+                 placeholder="e.g. Main Library Plaza">
+          <div class="preset-row" aria-label="Quick location presets">
+            <span class="preset-label">Quick presets:</span>
+            <button type="button" class="btn-secondary btn-sm preset-btn" data-label="Main Library Plaza" data-lat="37.8720" data-lon="-122.2586">Main Library</button>
+            <button type="button" class="btn-secondary btn-sm preset-btn" data-label="Central Transit Hub" data-lat="37.8701" data-lon="-122.2680">Transit Hub</button>
+            <button type="button" class="btn-secondary btn-sm preset-btn" data-label="West Gate Coffee" data-lat="37.8685" data-lon="-122.2652">West Gate Coffee</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="input-latitude">Latitude <span aria-hidden="true">*</span></label>
+          <input id="input-latitude" name="latitude" type="number" step="0.0001" min="-90" max="90" value="37.8720" required>
+        </div>
+
+        <div class="field">
+          <label for="input-longitude">Longitude <span aria-hidden="true">*</span></label>
+          <input id="input-longitude" name="longitude" type="number" step="0.0001" min="-180" max="180" value="-122.2586" required>
+        </div>
+
+        <div class="field">
+          <label for="input-reporter-name">Your Name <span aria-hidden="true">*</span></label>
+          <input id="input-reporter-name" name="reporter_name" type="text" required minlength="2" maxlength="80" placeholder="Alex Morgan">
+        </div>
+
+        <div class="field">
+          <label for="input-reporter-contact">Contact (Email or Phone) <span aria-hidden="true">*</span></label>
+          <input id="input-reporter-contact" name="reporter_contact" type="text" required minlength="3" maxlength="120"
+                 aria-describedby="contact-help" placeholder="alex@example.com">
+          <p id="contact-help" class="field-hint">Masked publicly; shared only for recovery coordination.</p>
+        </div>
+
+        <div class="field full-width">
+          <label for="input-image">Item Photograph (Optional: JPEG, PNG, or WEBP, max 5 MB)</label>
+          <input id="input-image" name="image" type="file" accept="image/jpeg,image/png,image/webp">
+          <div id="image-preview-wrap" class="image-preview-wrap" hidden>
+            <img id="image-preview" src="" alt="Preview of uploaded item photograph">
+          </div>
+        </div>
+
+        <div class="form-actions full-width">
+          <button type="submit" id="submit-report-btn" class="btn-primary">
+            Submit &amp; Run Autonomous Agents
+          </button>
+        </div>
+      </form>
+    </section>
+
+    <!-- Panel 2: Reports & Lifecycle Status -->
+    <section id="panel-reports" class="tab-panel" role="tabpanel" aria-labelledby="tab-reports" hidden>
+      <div class="panel-header row-between">
+        <div>
+          <h2>Reported Items &amp; Lifecycle Status</h2>
+          <p>Track items from <strong>Reported</strong> through <strong>Matched</strong>, <strong>Verification Pending</strong>, <strong>Verified</strong>, <strong>Handover Arranged</strong>, and <strong>Recovered</strong>.</p>
+        </div>
+        <div class="filter-group">
+          <label for="filter-report-type" class="sr-only">Filter reports by type</label>
+          <select id="filter-report-type">
+            <option value="">All Reports</option>
+            <option value="lost">Lost Only</option>
+            <option value="found">Found Only</option>
+          </select>
+          <button type="button" id="refresh-all-btn" class="btn-secondary">Refresh</button>
+        </div>
+      </div>
+      <div id="reports-list" class="cards-grid" aria-live="polite"></div>
+    </section>
+
+    <!-- Panel 3: Match Candidates & Ownership Verification -->
+    <section id="panel-matches" class="tab-panel" role="tabpanel" aria-labelledby="tab-matches" hidden>
+      <div class="panel-header">
+        <h2>Match Candidates &amp; Ownership Verification</h2>
+        <p>Weighted score: <strong>50% Attribute Similarity</strong> (Gemini) + <strong>25% Time Proximity</strong> + <strong>25% Location Proximity</strong> (Haversine).</p>
+      </div>
+      <div id="matches-list" class="stack-list" aria-live="polite"></div>
+    </section>
+
+    <!-- Panel 4: Notification Feed -->
+    <section id="panel-notifications" class="tab-panel" role="tabpanel" aria-labelledby="tab-notifications" hidden>
+      <div class="panel-header">
+        <h2>Notification Feed</h2>
+        <p>Real-time status alerts dispatched by the Notifier Agent to both lost and found parties.</p>
+      </div>
+      <div id="notifications-list" class="stack-list" aria-live="polite"></div>
+    </section>
+
+    <!-- Panel 5: Agent Trace Timeline -->
+    <section id="panel-traces" class="tab-panel" role="tabpanel" aria-labelledby="tab-traces" hidden>
+      <div class="panel-header row-between">
+        <div>
+          <h2>Agent Trace Log</h2>
+          <p>Transparent audit trail of every Intake, Matcher, Verifier, and Notifier decision.</p>
+        </div>
+        <div class="filter-group">
+          <label for="filter-trace-report" class="sr-only">Filter trace by report</label>
+          <select id="filter-trace-report">
+            <option value="">All Reports</option>
+          </select>
+        </div>
+      </div>
+      <ol id="traces-list" class="trace-timeline" aria-live="polite"></ol>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <p>Lost &amp; Found Detective · Powered by Google Gemini, Firestore, Cloud Storage &amp; Cloud Run.</p>
+      <p><a href="/health">Service Health</a> · <a href="/docs">OpenAPI Docs</a></p>
+    </div>
+  </footer>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
