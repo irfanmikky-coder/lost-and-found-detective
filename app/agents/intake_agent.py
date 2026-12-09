@@ -17,6 +17,11 @@ class IntakeAgent:
         self._repo = repo
         self._gemini = gemini
 
+    @property
+    def is_live(self) -> bool:
+        """Return True when backed by live Gemini credentials rather than offline fallback."""
+        return bool(getattr(self._gemini, "is_live", True))
+
     @staticmethod
     def compute_cache_key(
         title: str, description: str, image_hash: str | None
@@ -51,3 +56,4 @@ class IntakeAgent:
         )
         await self._repo.set_cached_intake(cache_key, attrs)
         return attrs, False
+

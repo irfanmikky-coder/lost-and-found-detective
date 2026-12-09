@@ -36,7 +36,11 @@ from app.models import (
     VerificationResult,
     VerificationSubmission,
 )
-from app.services.gemini_client import GeminiClient, GeminiService
+from app.services.gemini_client import (
+    GeminiClient,
+    GeminiService,
+    GeminiServiceError,
+)
 from app.services.image_service import ImageValidationError, process_uploaded_image
 from app.services.rate_limit import SlidingWindowRateLimiter, extract_client_ip
 from app.services.seed import seed_demo_data
@@ -145,11 +149,19 @@ def create_app(
     async def value_error_handler(_request: Request, exc: ValueError) -> JSONResponse:
         return JSONResponse(status_code=400, content={"detail": str(exc)})
 
+    @app.exception_handler(GeminiServiceError)
+    async def gemini_error_handler(
+        _request: Request, exc: GeminiServiceError
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": str(exc)}
+        )
+
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(
         _request: Request, exc: Exception
     ) -> JSONResponse:
-        logger.exception("Unhandled server error: %s", type(exc).__name__)
+        logger.error("Unhandled server error: %s", type(exc).__name__)
         return JSONResponse(
             status_code=500,
             content={"detail": "An unexpected internal error occurred."},
@@ -246,6 +258,7 @@ def create_app(
             ),
             "matches": [m.model_dump(mode="json") for m in outcome.matches],
             "challenges": [c.model_dump(mode="json") for c in outcome.challenges],
+            "ai_mode": outcome.ai_mode,
         }
 
     @app.get("/api/reports", response_model=list[PublicItemReport], tags=["reports"])

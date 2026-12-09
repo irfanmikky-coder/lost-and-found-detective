@@ -2,12 +2,17 @@
 
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.main import create_app
 
 
 def test_health_endpoint_returns_ok() -> None:
     """Verify /health returns 200 and expected status payload."""
-    app = create_app()
+    app = create_app(
+        settings=Settings(
+            storage_backend="memory", seed_demo_data=False, gemini_api_key=""
+        )
+    )
     with TestClient(app) as client:
         response = client.get("/health")
     assert response.status_code == 200
@@ -19,7 +24,11 @@ def test_health_endpoint_returns_ok() -> None:
 
 def test_security_headers_present() -> None:
     """Verify HTTP security headers are attached to responses."""
-    app = create_app()
+    app = create_app(
+        settings=Settings(
+            storage_backend="memory", seed_demo_data=False, gemini_api_key=""
+        )
+    )
     with TestClient(app) as client:
         response = client.get("/health")
     assert response.headers["X-Content-Type-Options"] == "nosniff"

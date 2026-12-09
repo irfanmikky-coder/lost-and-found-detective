@@ -89,3 +89,4 @@ def _redact_leaked_tokens(question: str, private_details: list[str]) -> str:
         for digits in re.findall(r"\b\d{3,}\b", detail):
             cleaned = re.sub(rf"\b{re.escape(digits)}\b", "[redacted]", cleaned)
     return cleaned
+

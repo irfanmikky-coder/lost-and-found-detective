@@ -119,3 +119,4 @@ def process_uploaded_image(
         width=width,
         height=height,
     )
+

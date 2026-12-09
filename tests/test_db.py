@@ -124,3 +124,4 @@ def test_in_memory_repository_queries_and_cache() -> None:
         assert blob == (b"abc", "image/jpeg")
 
     asyncio.run(exercise())
+

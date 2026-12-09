@@ -94,3 +94,4 @@ def test_public_report_hides_private_details_and_masks_contact() -> None:
     assert public_view.reporter_contact_masked == "bo***@example.com"
     assert public_view.intake is not None
     assert public_view.intake.brand == "Fossil"
+

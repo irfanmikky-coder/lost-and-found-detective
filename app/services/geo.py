@@ -57,3 +57,4 @@ def time_proximity_score(
     # Smooth decay: 24h apart -> ~0.82, 72h -> ~0.55, 168h (7d) -> ~0.25
     score = math.exp(-hours / 120.0) * (1.0 - (hours / (max_hours * 1.5)))
     return round(min(1.0, max(0.0, score)), 4)
+

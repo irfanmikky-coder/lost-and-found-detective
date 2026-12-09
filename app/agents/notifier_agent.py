@@ -97,3 +97,4 @@ class NotifierAgent:
                 notification.id,
                 notification.item_status.value,
             )
+

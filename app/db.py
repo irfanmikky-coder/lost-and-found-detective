@@ -508,3 +508,4 @@ def create_storage(settings: Settings) -> tuple[RecordRepository, MediaStorage]:
         )
         return repo, media
     return InMemoryRepository(), InMemoryMediaStorage()
+

@@ -204,3 +204,4 @@ gcloud run deploy "${SERVICE_NAME}" \
 - Explicit `<label>` associations, `aria-describedby` hints, `aria-live="polite"` status updates, and `role="alert"` error announcements.
 - Full keyboard navigation across tabs (`ArrowLeft` / `ArrowRight`) and high-contrast `:focus-visible` outlines.
 - WCAG AA colour contrast, responsive layout, descriptive `alt` text on item images, and `prefers-reduced-motion` support.
+

@@ -20,6 +20,14 @@ env/
 coverage.xml
 htmlcov/
 
+# Build & tool artifacts
+build/
+dist/
+*.egg-info/
+.mypy_cache/
+.ruff_cache/
+*.log
+
 # IDE & OS
 .vscode/
 .idea/

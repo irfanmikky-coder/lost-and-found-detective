@@ -5,7 +5,7 @@ import logging
 import re
 from typing import Any, Protocol, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.models import (
     GeneratedQuestionsPayload,
@@ -17,6 +17,67 @@ from app.models import (
 from app.services.sanitizer import sanitize_text, wrap_untrusted_text
 
 logger = logging.getLogger(__name__)
+
+
+class GeminiServiceError(RuntimeError):
+    """Base safe error for Gemini API failures (never contains API keys)."""
+
+    status_code: int = 502
+
+
+class GeminiAuthError(GeminiServiceError):
+    """Raised when Gemini authentication/authorization fails (401/403)."""
+
+    status_code = 502
+
+
+class GeminiQuotaError(GeminiServiceError):
+    """Raised when Gemini API quota or rate limits are exceeded (429)."""
+
+    status_code = 429
+
+
+class GeminiModelNotFoundError(GeminiServiceError):
+    """Raised when the configured Gemini model is unavailable or not found (404)."""
+
+    status_code = 502
+
+
+class GeminiConnectivityError(GeminiServiceError):
+    """Raised on network, DNS, or timeout failures reaching Gemini."""
+
+    status_code = 503
+
+
+class GeminiResponseError(GeminiServiceError):
+    """Raised when Gemini returns invalid or non-schema-compliant JSON."""
+
+    status_code = 502
+
+
+def _redact_secret(text: str, secret: str) -> str:
+    """Ensure secret values are stripped from any diagnostic message."""
+    if secret and secret in text:
+        return text.replace(secret, "[REDACTED]")
+    return text
+
+
+def _to_gemini_response_schema(schema_cls: type[BaseModel]) -> dict[str, Any]:
+    """Build a Gemini-compatible JSON schema (strips unsupported additionalProperties)."""
+    raw = schema_cls.model_json_schema()
+
+    def _strip(node: Any) -> Any:
+        if isinstance(node, dict):
+            return {
+                k: _strip(v)
+                for k, v in node.items()
+                if k not in ("additionalProperties", "$schema", "title")
+            }
+        if isinstance(node, list):
+            return [_strip(item) for item in node]
+        return node
+
+    return _strip(raw)
 
 TModel = TypeVar("TModel", bound=BaseModel)
 
@@ -103,25 +164,80 @@ class GeminiClient:
         contents: list[Any],
         schema_cls: type[TModel],
     ) -> TModel:
+        from google.genai import errors as genai_errors
         from google.genai import types
 
         client = self._get_sdk_client()
         config = types.GenerateContentConfig(
             system_instruction=f"{system_instruction}\n\n{_INJECTION_SYSTEM_GUARD}",
             response_mime_type="application/json",
-            response_schema=schema_cls,
+            response_schema=_to_gemini_response_schema(schema_cls),
             temperature=0.1,
         )
-        response = await client.aio.models.generate_content(
-            model=self.model_name,
-            contents=contents,
-            config=config,
-        )
+        try:
+            response = await client.aio.models.generate_content(
+                model=self.model_name,
+                contents=contents,
+                config=config,
+            )
+        except genai_errors.APIError as exc:
+            code = getattr(exc, "code", None)
+            err_msg = str(getattr(exc, "message", "") or "")
+            logger.error(
+                "Gemini API error (status=%s, model=%s)", code, self.model_name
+            )
+            if code in (401, 403) or (
+                code == 400
+                and (
+                    "API_KEY_INVALID" in err_msg
+                    or "API key not valid" in err_msg
+                )
+            ):
+                raise GeminiAuthError(
+                    "Gemini API authentication failed. Verify GEMINI_API_KEY."
+                ) from None
+            if code == 429:
+                raise GeminiQuotaError(
+                    "Gemini API quota exceeded. Please retry later."
+                ) from None
+            if code == 404:
+                raise GeminiModelNotFoundError(
+                    f"Configured Gemini model '{self.model_name}' was not found."
+                ) from None
+            raise GeminiServiceError(
+                f"Gemini API request failed (status={code or 'unknown'})."
+            ) from None
+        except (OSError, TimeoutError) as exc:
+            logger.error(
+                "Gemini connectivity error (%s)",
+                _redact_secret(type(exc).__name__, self.api_key),
+            )
+            raise GeminiConnectivityError(
+                "Unable to reach Gemini API due to a network or timeout error."
+            ) from None
+        except Exception as exc:
+            exc_name = type(exc).__name__
+            if "Connect" in exc_name or "Timeout" in exc_name or "Network" in exc_name:
+                logger.error("Gemini connectivity error (%s)", exc_name)
+                raise GeminiConnectivityError(
+                    "Unable to reach Gemini API due to a network or timeout error."
+                ) from None
+            logger.error("Unexpected Gemini client error (%s)", exc_name)
+            raise GeminiServiceError(
+                f"Gemini request failed ({exc_name})."
+            ) from None
+
         raw_text = (getattr(response, "text", None) or "").strip()
         if raw_text.startswith("```"):
             raw_text = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw_text).strip()
-        data = json.loads(raw_text)
-        return schema_cls.model_validate(data)
+        try:
+            data = json.loads(raw_text)
+            return schema_cls.model_validate(data)
+        except (json.JSONDecodeError, ValidationError):
+            logger.error("Gemini returned invalid structured JSON for %s", schema_cls.__name__)
+            raise GeminiResponseError(
+                "Gemini returned a response that did not match the expected schema."
+            ) from None
 
     async def analyze_item(
         self,
@@ -132,6 +248,9 @@ class GeminiClient:
     ) -> IntakeAttributes:
         """Extract structured item attributes and private details from photo + text."""
         if not self.is_live:
+            logger.warning(
+                "GEMINI_API_KEY is not configured; using offline heuristic fallback for intake."
+            )
             return _offline_analyze_item(title, description, has_image=bool(image_bytes))
 
         from google.genai import types
@@ -473,3 +592,4 @@ def _offline_grade_verification(
         verdict=verdict,
         reasoning=f"Matched {len(overlap)} private detail token(s) against found item record.",
     )
+

@@ -210,7 +210,7 @@ def test_api_rejects_bad_image_and_enforces_rate_limit() -> None:
 
 def test_frontend_static_and_accessibility_landmarks() -> None:
     """Verify static frontend loads cleanly with required WCAG/semantic landmarks."""
-    settings = Settings(storage_backend="memory", seed_demo_data=True)
+    settings = Settings(storage_backend="memory", seed_demo_data=True, gemini_api_key="")
     app = create_app(settings=settings)
     with TestClient(app) as client:
         index_resp = client.get("/")

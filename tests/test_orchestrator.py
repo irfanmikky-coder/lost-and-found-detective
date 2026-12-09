@@ -125,3 +125,4 @@ def test_full_autonomous_recovery_lifecycle() -> None:
         assert len(notifications) >= 4
 
     asyncio.run(exercise())
+

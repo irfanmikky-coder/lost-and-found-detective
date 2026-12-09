@@ -317,3 +317,4 @@ def test_notifier_agent_transitions_and_notifications() -> None:
         assert all(n.channel == "in_app+email" for n in ntfs)
 
     asyncio.run(exercise())
+

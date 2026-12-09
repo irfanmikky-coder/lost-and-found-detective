@@ -120,3 +120,4 @@ def test_rate_limiter_extracts_x_forwarded_for_and_enforces_limit() -> None:
         await limiter.check("198.51.100.4")
 
     asyncio.run(exercise())
+

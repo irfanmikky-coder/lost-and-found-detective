@@ -477,10 +477,14 @@ document.getElementById("report-form").addEventListener("submit", async (event) 
       body: formData,
     });
     const matchCount = (result.matches || []).length;
+    const isOffline = result.ai_mode === "offline_fallback";
+    const prefix = isOffline
+      ? "Report saved using OFFLINE HEURISTIC FALLBACK (GEMINI_API_KEY not configured)."
+      : "Report submitted and analyzed by Google Gemini AI!";
     setStatusBanner(
       matchCount > 0
-        ? `Report submitted! Agents found ${matchCount} potential match(es) and generated verification questions.`
-        : "Report submitted and analyzed by Intake Agent! No opposite-type match yet."
+        ? `${prefix} Found ${matchCount} potential match(es) and generated verification questions.`
+        : `${prefix} No opposite-type match yet.`
     );
     form.reset();
     document.getElementById("image-preview-wrap").hidden = true;
@@ -508,3 +512,4 @@ function setDefaultOccurredAt() {
 setDefaultOccurredAt();
 loadHealth();
 refreshAll();
+

@@ -41,6 +41,7 @@ class ReportWorkflowOutcome:
     report: ItemReport
     matches: list[MatchCandidate]
     challenges: list[VerificationChallenge]
+    ai_mode: str = "live_gemini"
 
 
 class AgentOrchestrator:
@@ -121,6 +122,7 @@ class AgentOrchestrator:
         )
 
         # 1. Intake Agent
+        ai_mode = "live_gemini" if self._intake.is_live else "offline_fallback"
         attrs, cache_hit = await self._intake.analyze(
             title=report.title,
             description=report.description,
@@ -130,12 +132,21 @@ class AgentOrchestrator:
         )
         report = report.model_copy(update={"intake": attrs, "updated_at": utc_now()})
         await self._repo.update_report(report)
+        decision_msg = (
+            f"Classified as {attrs.category} ({attrs.colour}, brand: {attrs.brand})."
+            if ai_mode == "live_gemini"
+            else (
+                f"[OFFLINE FALLBACK] Heuristic classified as {attrs.category} "
+                f"({attrs.colour}, brand: {attrs.brand}); Gemini API key not configured."
+            )
+        )
         await self._trace(
             report.id,
             self._intake.name,
             "extract_attributes",
-            f"Classified as {attrs.category} ({attrs.colour}, brand: {attrs.brand}).",
+            decision_msg,
             {
+                "ai_mode": ai_mode,
                 "cache_hit": cache_hit,
                 "private_clues_count": len(attrs.private_details),
                 "confidence": attrs.confidence,
@@ -242,7 +253,10 @@ class AgentOrchestrator:
                 report = found_rep
 
         return ReportWorkflowOutcome(
-            report=report, matches=new_matches, challenges=challenges
+            report=report,
+            matches=new_matches,
+            challenges=challenges,
+            ai_mode=ai_mode,
         )
 
     async def submit_verification(
@@ -436,3 +450,4 @@ class AgentOrchestrator:
             )
 
         return match
+

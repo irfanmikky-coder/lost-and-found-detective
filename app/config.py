@@ -21,7 +21,9 @@ class Settings(BaseSettings):
     port: int = Field(default=8080, alias="PORT", ge=1, le=65535)
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")
 
-    gemini_api_key: str = Field(default="", alias="GEMINI_API_KEY")
+    gemini_api_key: str = Field(
+        default="", alias="GEMINI_API_KEY", repr=False
+    )
     gemini_model: str = Field(default="gemini-2.5-flash", alias="GEMINI_MODEL")
 
     storage_backend: Literal["memory", "gcp"] = Field(
