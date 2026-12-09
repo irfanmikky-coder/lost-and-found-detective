@@ -1,0 +1,22 @@
+services:
+  - type: web
+    name: lost-and-found-detective
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: STORAGE_BACKEND
+        value: memory
+      - key: SEED_DEMO_DATA
+        value: "true"
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GEMINI_API_KEY
+        value: ""
+      - key: RATE_LIMIT_PER_MINUTE
+        value: "30"
