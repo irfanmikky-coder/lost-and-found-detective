@@ -217,7 +217,13 @@ class GeminiClient:
             ) from None
         except Exception as exc:
             exc_name = type(exc).__name__
-            if "Connect" in exc_name or "Timeout" in exc_name or "Network" in exc_name:
+            if (
+                "Connect" in exc_name
+                or "Timeout" in exc_name
+                or "Network" in exc_name
+                or "Protocol" in exc_name
+                or "Transport" in exc_name
+            ):
                 logger.error("Gemini connectivity error (%s)", exc_name)
                 raise GeminiConnectivityError(
                     "Unable to reach Gemini API due to a network or timeout error."

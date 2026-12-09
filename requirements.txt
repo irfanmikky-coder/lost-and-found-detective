@@ -32,7 +32,7 @@ httpcore2==2.18.1
 requests==2.34.2
 
 # Image processing
-pillow==13.0.0
+pillow==12.2.0
 
 # Testing & coverage
 pytest==9.2.0
