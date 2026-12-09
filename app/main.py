@@ -21,7 +21,12 @@ from app.agents.orchestrator import (
 )
 from app.agents.verifier_agent import VerifierAgent
 from app.config import Settings, get_settings
-from app.db import MediaStorage, RecordRepository, create_storage
+from app.db import (
+    MediaStorage,
+    RecordRepository,
+    StorageBackendError,
+    create_storage,
+)
 from app.models import (
     AgentTraceEntry,
     GeoLocation,
@@ -92,7 +97,12 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         if cfg.seed_demo_data:
-            await seed_demo_data(repo, orchestrator)
+            try:
+                await seed_demo_data(repo, orchestrator)
+            except Exception as exc:
+                logger.warning(
+                    "Demo seeding skipped during startup (%s)", type(exc).__name__
+                )
         yield
 
     app = FastAPI(
@@ -126,6 +136,13 @@ def create_app(
             "connect-src 'self'; "
             "frame-ancestors 'none';"
         )
+        if (
+            request.url.scheme == "https"
+            or request.headers.get("x-forwarded-proto", "").strip().lower() == "https"
+        ):
+            response.headers["Strict-Transport-Security"] = (
+                "max-age=31536000; includeSubDomains"
+            )
         return response
 
     @app.exception_handler(WorkflowNotFoundError)
@@ -156,6 +173,12 @@ def create_app(
         return JSONResponse(
             status_code=exc.status_code, content={"detail": str(exc)}
         )
+
+    @app.exception_handler(StorageBackendError)
+    async def storage_error_handler(
+        _request: Request, exc: StorageBackendError
+    ) -> JSONResponse:
+        return JSONResponse(status_code=503, content={"detail": str(exc)})
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(

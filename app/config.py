@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     enable_email_notifications: bool = Field(
         default=False, alias="ENABLE_EMAIL_NOTIFICATIONS"
     )
-    seed_demo_data: bool = Field(default=True, alias="SEED_DEMO_DATA")
+    seed_demo_data: bool = Field(default=False, alias="SEED_DEMO_DATA")
 
 
 @lru_cache(maxsize=1)

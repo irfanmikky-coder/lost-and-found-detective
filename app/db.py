@@ -1,7 +1,8 @@
 """Storage abstractions with Google Firestore/GCS and in-memory fallback."""
 
 import asyncio
-from datetime import datetime, timedelta, timezone
+import logging
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from app.config import Settings
@@ -16,6 +17,12 @@ from app.models import (
     VerificationChallenge,
 )
 from app.services.geo import hours_between
+
+logger = logging.getLogger(__name__)
+
+
+class StorageBackendError(RuntimeError):
+    """Raised when a cloud storage or database operation fails."""
 
 
 class RecordRepository(Protocol):
@@ -269,21 +276,38 @@ class InMemoryMediaStorage:
 class FirestoreRepository:
     """Google Cloud Firestore persistence implementation."""
 
-    def __init__(self, project_id: str, database: str = "(default)") -> None:
+    def __init__(
+        self,
+        project_id: str,
+        database: str = "(default)",
+        client: Any | None = None,
+    ) -> None:
+        from google.api_core.exceptions import GoogleAPICallError, RetryError
         from google.cloud import firestore  # lazy import so offline tests need no ADC
+        from google.cloud.firestore_v1.base_query import FieldFilter
 
-        self._client = firestore.AsyncClient(
+        self._client = client or firestore.AsyncClient(
             project=project_id or None, database=database
         )
+        self._field_filter = FieldFilter
+        self._api_errors = (GoogleAPICallError, RetryError)
 
     async def save_report(self, report: ItemReport) -> ItemReport:
-        await self._client.collection("reports").document(report.id).set(
-            report.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("reports").document(report.id).set(
+                report.model_dump(mode="json")
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore save_report error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to persist report to Firestore.") from None
         return report
 
     async def get_report(self, report_id: str) -> ItemReport | None:
-        snap = await self._client.collection("reports").document(report_id).get()
+        try:
+            snap = await self._client.collection("reports").document(report_id).get()
+        except self._api_errors as exc:
+            logger.error("Firestore get_report error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to read report from Firestore.") from None
         if not snap.exists:
             return None
         return ItemReport.model_validate(snap.to_dict())
@@ -295,10 +319,18 @@ class FirestoreRepository:
     ) -> list[ItemReport]:
         query: Any = self._client.collection("reports")
         if report_type is not None:
-            query = query.where("report_type", "==", report_type.value)
+            query = query.where(
+                filter=self._field_filter("report_type", "==", report_type.value)
+            )
+        try:
+            docs = [
+                ItemReport.model_validate(doc.to_dict()) async for doc in query.stream()
+            ]
+        except self._api_errors as exc:
+            logger.error("Firestore list_reports error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to list reports from Firestore.") from None
         if status is not None:
-            query = query.where("status", "==", status.value)
-        docs = [ItemReport.model_validate(doc.to_dict()) async for doc in query.stream()]
+            docs = [r for r in docs if r.status == status]
         docs.sort(key=lambda r: r.created_at, reverse=True)
         return docs
 
@@ -308,6 +340,7 @@ class FirestoreRepository:
         reference_time: datetime,
         window_days: int,
     ) -> list[ItemReport]:
+        """Query opposite-type reports using a single-field filter and filter window in Python."""
         opposite = (
             ReportType.FOUND if report_type == ReportType.LOST else ReportType.LOST
         )
@@ -316,32 +349,48 @@ class FirestoreRepository:
             if reference_time.tzinfo is not None
             else reference_time.replace(tzinfo=timezone.utc)
         )
-        cutoff_min = (ref_utc - timedelta(days=window_days)).isoformat()
-        cutoff_max = (ref_utc + timedelta(days=window_days)).isoformat()
-        query = (
-            self._client.collection("reports")
-            .where("report_type", "==", opposite.value)
-            .where("occurred_at", ">=", cutoff_min)
-            .where("occurred_at", "<=", cutoff_max)
+        max_hours = window_days * 24.0
+        query = self._client.collection("reports").where(
+            filter=self._field_filter("report_type", "==", opposite.value)
         )
         results: list[ItemReport] = []
-        async for doc in query.stream():
-            report = ItemReport.model_validate(doc.to_dict())
-            if report.status != ItemStatus.RECOVERED:
-                results.append(report)
+        try:
+            async for doc in query.stream():
+                report = ItemReport.model_validate(doc.to_dict())
+                if (
+                    report.status != ItemStatus.RECOVERED
+                    and hours_between(report.occurred_at, ref_utc) <= max_hours
+                ):
+                    results.append(report)
+        except self._api_errors as exc:
+            logger.error(
+                "Firestore list_active_opposite_reports error (%s)",
+                type(exc).__name__,
+            )
+            raise StorageBackendError(
+                "Unable to query candidate reports from Firestore."
+            ) from None
         return results
 
     async def update_report(self, report: ItemReport) -> ItemReport:
         return await self.save_report(report)
 
     async def save_match(self, match: MatchCandidate) -> MatchCandidate:
-        await self._client.collection("matches").document(match.id).set(
-            match.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("matches").document(match.id).set(
+                match.model_dump(mode="json")
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore save_match error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to save match to Firestore.") from None
         return match
 
     async def get_match(self, match_id: str) -> MatchCandidate | None:
-        snap = await self._client.collection("matches").document(match_id).get()
+        try:
+            snap = await self._client.collection("matches").document(match_id).get()
+        except self._api_errors as exc:
+            logger.error("Firestore get_match error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to read match from Firestore.") from None
         return MatchCandidate.model_validate(snap.to_dict()) if snap.exists else None
 
     async def list_matches_for_report(self, report_id: str) -> list[MatchCandidate]:
@@ -355,25 +404,39 @@ class FirestoreRepository:
         return filtered
 
     async def list_all_matches(self) -> list[MatchCandidate]:
-        docs = [
-            MatchCandidate.model_validate(doc.to_dict())
-            async for doc in self._client.collection("matches").stream()
-        ]
+        try:
+            docs = [
+                MatchCandidate.model_validate(doc.to_dict())
+                async for doc in self._client.collection("matches").stream()
+            ]
+        except self._api_errors as exc:
+            logger.error("Firestore list_all_matches error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to list matches from Firestore.") from None
         docs.sort(key=lambda m: m.created_at, reverse=True)
         return docs
 
     async def save_challenge(
         self, challenge: VerificationChallenge
     ) -> VerificationChallenge:
-        await self._client.collection("challenges").document(challenge.id).set(
-            challenge.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("challenges").document(challenge.id).set(
+                challenge.model_dump(mode="json")
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore save_challenge error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to save challenge to Firestore.") from None
         return challenge
 
     async def get_challenge(
         self, challenge_id: str
     ) -> VerificationChallenge | None:
-        snap = await self._client.collection("challenges").document(challenge_id).get()
+        try:
+            snap = (
+                await self._client.collection("challenges").document(challenge_id).get()
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore get_challenge error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to read challenge from Firestore.") from None
         return (
             VerificationChallenge.model_validate(snap.to_dict())
             if snap.exists
@@ -385,25 +448,41 @@ class FirestoreRepository:
     ) -> VerificationChallenge | None:
         query = (
             self._client.collection("challenges")
-            .where("match_id", "==", match_id)
+            .where(filter=self._field_filter("match_id", "==", match_id))
             .limit(1)
         )
-        async for doc in query.stream():
-            return VerificationChallenge.model_validate(doc.to_dict())
+        try:
+            async for doc in query.stream():
+                return VerificationChallenge.model_validate(doc.to_dict())
+        except self._api_errors as exc:
+            logger.error(
+                "Firestore get_challenge_by_match error (%s)", type(exc).__name__
+            )
+            raise StorageBackendError("Unable to query challenge from Firestore.") from None
         return None
 
     async def list_challenges(self) -> list[VerificationChallenge]:
-        docs = [
-            VerificationChallenge.model_validate(doc.to_dict())
-            async for doc in self._client.collection("challenges").stream()
-        ]
+        try:
+            docs = [
+                VerificationChallenge.model_validate(doc.to_dict())
+                async for doc in self._client.collection("challenges").stream()
+            ]
+        except self._api_errors as exc:
+            logger.error("Firestore list_challenges error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to list challenges from Firestore.") from None
         docs.sort(key=lambda c: c.created_at, reverse=True)
         return docs
 
     async def add_notification(self, notification: Notification) -> Notification:
-        await self._client.collection("notifications").document(notification.id).set(
-            notification.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("notifications").document(
+                notification.id
+            ).set(notification.model_dump(mode="json"))
+        except self._api_errors as exc:
+            logger.error("Firestore add_notification error (%s)", type(exc).__name__)
+            raise StorageBackendError(
+                "Unable to save notification to Firestore."
+            ) from None
         return notification
 
     async def list_notifications(
@@ -411,10 +490,18 @@ class FirestoreRepository:
     ) -> list[Notification]:
         query: Any = self._client.collection("notifications")
         if report_id is not None:
-            query = query.where("report_id", "==", report_id)
-        docs = [
-            Notification.model_validate(doc.to_dict()) async for doc in query.stream()
-        ]
+            query = query.where(
+                filter=self._field_filter("report_id", "==", report_id)
+            )
+        try:
+            docs = [
+                Notification.model_validate(doc.to_dict()) async for doc in query.stream()
+            ]
+        except self._api_errors as exc:
+            logger.error("Firestore list_notifications error (%s)", type(exc).__name__)
+            raise StorageBackendError(
+                "Unable to list notifications from Firestore."
+            ) from None
         docs.sort(key=lambda n: n.created_at, reverse=True)
         return docs
 
@@ -422,17 +509,27 @@ class FirestoreRepository:
         self, notification_id: str
     ) -> Notification | None:
         ref = self._client.collection("notifications").document(notification_id)
-        snap = await ref.get()
-        if not snap.exists:
-            return None
-        await ref.update({"read": True})
+        try:
+            snap = await ref.get()
+            if not snap.exists:
+                return None
+            await ref.update({"read": True})
+        except self._api_errors as exc:
+            logger.error("Firestore mark_notification_read error (%s)", type(exc).__name__)
+            raise StorageBackendError(
+                "Unable to update notification in Firestore."
+            ) from None
         updated = Notification.model_validate(snap.to_dict())
         return updated.model_copy(update={"read": True})
 
     async def add_trace(self, entry: AgentTraceEntry) -> AgentTraceEntry:
-        await self._client.collection("traces").document(entry.id).set(
-            entry.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("traces").document(entry.id).set(
+                entry.model_dump(mode="json")
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore add_trace error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to save trace to Firestore.") from None
         return entry
 
     async def list_traces(
@@ -440,15 +537,28 @@ class FirestoreRepository:
     ) -> list[AgentTraceEntry]:
         query: Any = self._client.collection("traces")
         if report_id is not None:
-            query = query.where("report_id", "==", report_id)
-        docs = [
-            AgentTraceEntry.model_validate(doc.to_dict()) async for doc in query.stream()
-        ]
+            query = query.where(
+                filter=self._field_filter("report_id", "==", report_id)
+            )
+        try:
+            docs = [
+                AgentTraceEntry.model_validate(doc.to_dict())
+                async for doc in query.stream()
+            ]
+        except self._api_errors as exc:
+            logger.error("Firestore list_traces error (%s)", type(exc).__name__)
+            raise StorageBackendError("Unable to list traces from Firestore.") from None
         docs.sort(key=lambda t: t.timestamp)
         return docs
 
     async def get_cached_intake(self, cache_key: str) -> IntakeAttributes | None:
-        snap = await self._client.collection("intake_cache").document(cache_key).get()
+        try:
+            snap = await self._client.collection("intake_cache").document(cache_key).get()
+        except self._api_errors as exc:
+            logger.error("Firestore get_cached_intake error (%s)", type(exc).__name__)
+            raise StorageBackendError(
+                "Unable to read intake cache from Firestore."
+            ) from None
         if not snap.exists:
             return None
         return IntakeAttributes.model_validate(snap.to_dict())
@@ -456,9 +566,15 @@ class FirestoreRepository:
     async def set_cached_intake(
         self, cache_key: str, attrs: IntakeAttributes
     ) -> None:
-        await self._client.collection("intake_cache").document(cache_key).set(
-            attrs.model_dump(mode="json")
-        )
+        try:
+            await self._client.collection("intake_cache").document(cache_key).set(
+                attrs.model_dump(mode="json")
+            )
+        except self._api_errors as exc:
+            logger.error("Firestore set_cached_intake error (%s)", type(exc).__name__)
+            raise StorageBackendError(
+                "Unable to save intake cache to Firestore."
+            ) from None
 
 
 class GCSMediaStorage:

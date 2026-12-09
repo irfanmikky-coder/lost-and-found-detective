@@ -1,17 +1,52 @@
-"""Text-only seeded demo records for instant offline reviewer exploration."""
+"""Text-only deterministic demo records for instant offline reviewer exploration."""
 
 from datetime import datetime, timedelta, timezone
 
+from app.agents.intake_agent import IntakeAgent
+from app.agents.matcher_agent import MatcherAgent
+from app.agents.notifier_agent import NotifierAgent
 from app.agents.orchestrator import AgentOrchestrator
-from app.db import RecordRepository
+from app.agents.verifier_agent import VerifierAgent
+from app.db import InMemoryMediaStorage, RecordRepository
 from app.models import GeoLocation, ReportCreate, ReportType
+from app.services.gemini_client import GeminiClient
 
 
-async def seed_demo_data(repo: RecordRepository, orchestrator: AgentOrchestrator) -> None:
-    """Populate sample lost & found reports if the repository is currently empty."""
+async def seed_demo_data(
+    repo: RecordRepository, orchestrator: AgentOrchestrator | None = None
+) -> None:
+    """Populate deterministic sample reports if the repository is currently empty.
+
+    Always uses offline heuristic reasoning so FastAPI startup never blocks on
+    or fails due to external Gemini API availability.
+    """
     existing = await repo.list_reports()
     if existing:
         return
+
+    offline_gemini = GeminiClient(api_key="", model_name="offline-seed")
+    if orchestrator is not None and not orchestrator._intake.is_live:
+        seed_orchestrator = orchestrator
+    else:
+        match_threshold = (
+            orchestrator._matcher.match_threshold if orchestrator else 0.55
+        )
+        match_window_days = (
+            orchestrator._matcher.match_window_days if orchestrator else 30
+        )
+        seed_orchestrator = AgentOrchestrator(
+            repo=repo,
+            media=orchestrator._media if orchestrator else InMemoryMediaStorage(),
+            intake_agent=IntakeAgent(repo=repo, gemini=offline_gemini),
+            matcher_agent=MatcherAgent(
+                repo=repo,
+                gemini=offline_gemini,
+                match_threshold=match_threshold,
+                match_window_days=match_window_days,
+            ),
+            verifier_agent=VerifierAgent(gemini=offline_gemini),
+            notifier_agent=NotifierAgent(repo=repo, enable_email=False),
+        )
 
     now = datetime.now(timezone.utc)
 
@@ -84,5 +119,4 @@ async def seed_demo_data(repo: RecordRepository, orchestrator: AgentOrchestrator
     ]
 
     for payload in demo_reports:
-        await orchestrator.submit_report(payload)
-
+        await seed_orchestrator.submit_report(payload)
